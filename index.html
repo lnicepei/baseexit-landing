@@ -1,0 +1,756 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BaseExit — Airtable migration with formulas intact</title>
+<meta name="description" content="Export your Airtable base with formulas converted into live formulas, plus a free line-by-line portability report: what moves, what converts, what you'll rebuild. Baserow today; SmartSuite and Notion next.">
+<meta property="og:title" content="BaseExit — Airtable migration with formulas intact">
+<meta property="og:description" content="One-time Airtable migration with live formulas and an honest portability report before you pay a cent. Baserow today; SmartSuite and Notion next.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='8' fill='%23123227'/><rect x='14' y='10' width='36' height='44' rx='2' fill='%23E9EFDE'/><rect x='14' y='10' width='7' height='44' fill='%23B03A2E'/><path d='M27 22h18M27 30h18M27 38h18M27 46h12' stroke='%231E2A22' stroke-width='3' stroke-linecap='round'/></svg>">
+<style>
+  /* ============ faces: the ledger office owns two voices ============
+     Big Shoulders  — the printed pad header, the rubber stamp
+     Courier Prime  — the typewriter: entries, correspondence, printout */
+  @font-face {
+    font-family: "Big Shoulders";
+    src: url("fonts/big-shoulders-latin.woff2") format("woff2");
+    font-weight: 500 800;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Courier Prime";
+    src: url("fonts/courier-prime-regular.woff2") format("woff2");
+    font-weight: 400; font-style: normal; font-display: swap;
+  }
+  @font-face {
+    font-family: "Courier Prime";
+    src: url("fonts/courier-prime-bold.woff2") format("woff2");
+    font-weight: 700; font-style: normal; font-display: swap;
+  }
+  @font-face {
+    font-family: "Courier Prime";
+    src: url("fonts/courier-prime-italic.woff2") format("woff2");
+    font-weight: 400; font-style: italic; font-display: swap;
+  }
+
+  :root {
+    --cloth: #123227;        /* buckram book-cloth ground */
+    --cloth-deep: #0C241C;
+    --paper: #E9EFDE;        /* ledger-green columnar stock */
+    --paper-line: rgba(96, 122, 96, 0.28);   /* feint rule */
+    --slip: #E9C868;         /* goldenrod request slip */
+    --ink: #1E2A22;          /* entry ink */
+    --ink-soft: #46564A;     /* faded entry ink on paper */
+    --red: #A93226;          /* correction / red-ink */
+    --red-bright: #B7402F;   /* stamp red */
+    --blue: #2A4E77;         /* bookkeeper's blue-black */
+    --green-ink: #1F6B3F;    /* posted / carried-over */
+    --gold: #D9B44A;         /* foil on the cloth */
+    --pale: #DCE5D2;         /* pale text on cloth */
+    --pale-soft: #A9BCA4;
+    --print-paper: #F4F6EA;  /* tractor-feed printout */
+    --display: "Big Shoulders", "Arial Narrow", sans-serif;
+    --mono: "Courier Prime", "Courier New", monospace;
+    --line: 26px;            /* the ledger's feint-rule pitch */
+    --noise: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' seed='11'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.35 0'/></filter><rect width='260' height='260' filter='url(%23n)'/></svg>");
+    --inkmask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='m'><feTurbulence type='fractalNoise' baseFrequency='0.5' numOctaves='3' seed='7'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.75 0.3'/></filter><rect width='300' height='300' filter='url(%23m)'/></svg>");
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body { overflow-x: hidden; overflow-x: clip; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+  body {
+    background-color: var(--cloth);
+    /* buckram: two perpendicular thread passes + grain */
+    background-image:
+      var(--noise),
+      repeating-linear-gradient(0deg,  rgba(255,255,255,0.022) 0 1px, transparent 1px 3px),
+      repeating-linear-gradient(90deg, rgba(0,0,0,0.06)        0 1px, transparent 1px 3px);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 15.5px;
+    line-height: var(--line);
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection { background: var(--gold); color: var(--cloth-deep); }
+
+  a { color: inherit; }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+    outline: 3px solid var(--gold); outline-offset: 2px; border-radius: 1px;
+  }
+  .sheet a:focus-visible, .sheet button:focus-visible, .sheet input:focus-visible, .sheet select:focus-visible {
+    outline-color: var(--ink);
+  }
+
+  .inked { -webkit-mask-image: var(--inkmask); mask-image: var(--inkmask); -webkit-mask-size: 260px; mask-size: 260px; }
+
+  /* ============ the sheets: pages filed on the cloth ============ */
+  .sheet {
+    position: relative;
+    background-color: var(--paper);
+    background-image:
+      var(--noise),
+      linear-gradient(180deg, rgba(255,255,255,0.5), rgba(255,255,255,0) 120px);
+    background-blend-mode: overlay, normal;
+    box-shadow:
+      0 1px 2px rgba(0,0,0,0.28),
+      0 18px 44px rgba(4,16,10,0.45);
+    border-radius: 2px;
+    margin: 0 auto;
+  }
+  /* red double-rule down the left margin, like a columnar pad */
+  .sheet::before {
+    content: "";
+    position: absolute; top: 0; bottom: 0; left: 52px; width: 6px;
+    background:
+      linear-gradient(90deg, rgba(169,50,38,0.55) 0 1.5px, transparent 1.5px 4.5px, rgba(169,50,38,0.55) 4.5px 6px);
+    pointer-events: none;
+  }
+
+  .ruled {
+    background-image: repeating-linear-gradient(180deg, transparent 0 calc(var(--line) - 1px), var(--paper-line) calc(var(--line) - 1px) var(--line));
+  }
+
+  /* ============ typography ============ */
+  h1, h2, h3 { font-family: var(--display); text-transform: uppercase; font-weight: 720; letter-spacing: 0.015em; line-height: 1.04; }
+  h1 {
+    font-size: clamp(2.7rem, 6vw, 4.7rem);
+    line-height: 0.94;
+    margin-bottom: 12px;
+    text-wrap: balance;
+  }
+  h1 .u {
+    color: var(--red);
+    background: linear-gradient(180deg, transparent 86%, rgba(169,50,38,0.75) 86% 94%, transparent 94%);
+  }
+  .lede { color: var(--ink); max-width: 62ch; margin-bottom: var(--line); }
+  .lede b { color: var(--red); font-weight: 700; }
+
+  /* mobile jump to the slip (the slip sits below the fold there) */
+  .jump { display: none; }
+  @media (max-width: 960px) {
+    .jump {
+      display: inline-flex; align-items: center; gap: 9px;
+      font-weight: 700; font-size: 0.98rem; color: var(--ink); text-decoration: none;
+      border-bottom: 2px solid var(--red); padding-bottom: 2px;
+      margin: -6px 0 20px;
+    }
+    .jump svg { width: 16px; height: 16px; stroke: var(--red); }
+  }
+
+  /* ============ hero sheet ============ */
+  .hero-sheet { max-width: 1180px; margin: clamp(18px, 4vw, 56px) auto 0; }
+
+  .pad-head {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    background: var(--cloth-deep);
+    color: var(--pale);
+    padding: 10px 28px 9px 60px;
+    border-radius: 2px 2px 0 0;
+    border-bottom: 2px solid var(--red);
+  }
+  .brand {
+    font-family: var(--display); font-weight: 800; font-size: 1.45rem; letter-spacing: 0.09em;
+    text-transform: uppercase; color: var(--gold);
+  }
+  .pad-note { font-size: 0.78rem; letter-spacing: 0.04em; color: var(--pale-soft); }
+  .pad-note b { color: var(--pale); font-weight: 700; }
+
+  .hero-grid {
+    display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.85fr);
+    gap: clamp(28px, 4vw, 64px);
+    padding: clamp(26px, 2vw, 28px) clamp(24px, 4vw, 64px) clamp(34px, 5vw, 56px) clamp(24px, 5vw, 88px);
+  }
+
+  .margin-note {
+    font-style: italic; color: var(--red); font-size: 0.85rem; line-height: 1.35;
+    transform: rotate(-1.2deg); max-width: 34ch; margin: 4px 0 18px;
+  }
+
+  /* hero entry lines, ruled like the pad */
+  .entries { list-style: none; }
+  .entries li {
+    display: grid; grid-template-columns: 138px minmax(0, 1fr); gap: 14px; align-items: start;
+    padding: 13px 0 12px;
+    border-bottom: 1px solid var(--paper-line);
+  }
+  .entries li:first-child { border-top: 1px solid var(--paper-line); }
+  .entries p { font-size: 0.92rem; line-height: var(--line); color: var(--ink); }
+  .entries p code { font-family: var(--mono); background: rgba(255,255,255,0.55); padding: 0 4px; border-radius: 2px; }
+
+  .stamp {
+    display: inline-block;
+    font-family: var(--display); font-weight: 720; text-transform: uppercase;
+    font-size: 0.82rem; letter-spacing: 0.13em; line-height: 1;
+    padding: 6px 9px 5px; border: 2px solid currentColor; border-radius: 2px;
+    transform: rotate(-1.6deg);
+    margin-top: 2px;
+  }
+  .st-auto { color: var(--green-ink); }
+  .st-conv { color: var(--blue); }
+  .st-red  { color: var(--red-bright); }
+
+  /* ============ the request slip (goldenrod) ============ */
+  .slip {
+    background-color: var(--slip);
+    background-image: var(--noise);
+    border-radius: 2px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.25), 0 14px 30px rgba(4,16,10,0.35);
+    padding: 24px 26px 26px;
+    border-left: 2px dashed rgba(30,42,34,0.4);
+    transform: rotate(0.5deg);
+    align-self: start;
+  }
+  .slip-head {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+    border-bottom: 2px solid var(--ink); padding-bottom: 8px; margin-bottom: 10px;
+  }
+  .slip-head h2 { font-size: 1.28rem; letter-spacing: 0.06em; }
+  .slip-no { font-size: 0.78rem; color: #4A452B; white-space: nowrap; }
+  .slip > p { font-size: 0.85rem; line-height: 1.5; color: #3D3A24; margin-bottom: 6px; }
+  .slip > p b { color: var(--ink); }
+
+  .slip label {
+    display: block; font-family: var(--display); font-weight: 700; text-transform: uppercase;
+    font-size: 0.78rem; letter-spacing: 0.14em; color: var(--ink);
+    margin: 16px 0 0;
+  }
+  .slip input, .slip select {
+    width: 100%;
+    font-family: var(--mono); font-size: 0.98rem; color: var(--ink);
+    background: transparent; border: 0; border-bottom: 2px solid rgba(30,42,34,0.75);
+    border-radius: 0;
+    padding: 7px 2px 6px;
+    transition: background-color 0.15s ease-out, border-color 0.15s ease-out;
+  }
+  .slip select {
+    appearance: none; -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 9'><path d='M1 1.5l6 6 6-6' fill='none' stroke='%231E2A22' stroke-width='2' stroke-linecap='round'/></svg>");
+    background-repeat: no-repeat; background-position: right 4px center; background-size: 13px;
+    padding-right: 26px; cursor: pointer;
+  }
+  .slip input::placeholder { color: #4A452B; opacity: 1; }
+  .slip select:invalid { color: #4A452B; }
+  .slip select option { color: var(--ink); background: #fff; }
+  .slip input:hover, .slip select:hover { background-color: rgba(255,255,255,0.3); }
+  .slip input:focus, .slip select:focus { background-color: rgba(255,255,255,0.42); }
+  .slip input:user-invalid, .slip select:user-invalid { border-bottom-color: var(--red); }
+
+  .slip button {
+    width: 100%; margin-top: 22px;
+    font-family: var(--display); font-weight: 750; text-transform: uppercase;
+    font-size: 1.12rem; letter-spacing: 0.14em;
+    color: var(--slip); background: var(--ink);
+    border: 0; border-radius: 2px; padding: 15px 12px 14px;
+    cursor: pointer;
+    box-shadow: 0 3px 0 rgba(12,20,14,0.55);
+    transition: transform 0.1s ease-out, box-shadow 0.1s ease-out, background-color 0.15s ease-out;
+  }
+  .slip button:hover { background: #0F1712; }
+  .slip button:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(12,20,14,0.55); }
+
+  .slip-note {
+    display: flex; gap: 8px; align-items: flex-start;
+    font-size: 0.78rem; line-height: 1.45; color: #3D3A24; margin-top: 14px;
+  }
+  .slip-note svg { width: 15px; height: 15px; flex: 0 0 auto; margin-top: 2px; stroke: var(--ink); }
+
+  .slip button[disabled] { opacity: 0.65; cursor: default; }
+  .slip-error { font-size: 0.82rem; font-weight: 700; color: var(--red); margin-top: 12px; }
+  .slip-done { text-align: center; padding: 26px 4px 14px; }
+  .slip-done .stamp { font-size: 1.3rem; padding: 10px 16px 9px; transform: rotate(-3deg); }
+  .slip-done p { font-size: 0.9rem; line-height: 1.5; color: #3D3A24; margin-top: 18px; }
+  .slip-done p b { color: var(--ink); }
+
+  .icon { stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ============ chapter markers on the cloth ============ */
+  .chapter { max-width: 980px; margin: clamp(56px, 8vw, 104px) auto 26px; padding: 0 22px; text-align: center; }
+  .chapter h2 {
+    color: var(--gold); font-size: clamp(1.7rem, 3.4vw, 2.6rem); font-weight: 750; letter-spacing: 0.05em;
+    text-wrap: balance;
+  }
+  .chapter p { color: var(--pale-soft); font-size: 0.95rem; margin-top: 10px; }
+  .chapter p b { color: var(--pale); font-weight: 700; }
+
+  /* ============ the tractor-feed printout ============ */
+  .printout {
+    position: relative;
+    max-width: 920px; margin: 0 auto;
+    background-color: var(--print-paper);
+    background-image:
+      var(--noise),
+      repeating-linear-gradient(180deg, transparent 0 52px, rgba(140,170,120,0.17) 52px 104px);
+    color: #26302A;
+    border-radius: 1px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.28), 0 18px 44px rgba(4,16,10,0.45);
+    padding: 30px 62px 34px;
+    font-size: 0.87rem;
+    line-height: var(--line);
+  }
+  .printout::before, .printout::after {
+    content: ""; position: absolute; top: 0; bottom: 0; width: 38px;
+    background-image: radial-gradient(circle at 50% 13px, rgba(18,40,28,0.5) 4.5px, rgba(18,40,28,0.16) 5.5px, transparent 7px);
+    background-size: 100% var(--line);
+  }
+  .printout::before { left: 0; border-right: 1px dashed rgba(40,60,45,0.4); }
+  .printout::after  { right: 0; border-left: 1px dashed rgba(40,60,45,0.4); }
+
+  .print-scroll { overflow-x: auto; }
+  .pl { display: block; white-space: pre; }
+  .pl .dim { color: #5C6A5E; }
+  .pl .a { color: var(--green-ink); font-weight: 700; }
+  .pl .c { color: var(--blue); font-weight: 700; }
+  .pl .s { color: var(--red); font-weight: 700; }
+  .pl .rule { color: #8A9A8C; }
+
+  .specimen {
+    position: absolute; top: 20px; right: 46px;
+    font-family: var(--display); font-weight: 750; text-transform: uppercase;
+    font-size: 1rem; letter-spacing: 0.24em;
+    color: var(--red-bright); border: 3px solid var(--red-bright); border-radius: 2px;
+    padding: 6px 12px 5px; transform: rotate(7deg); opacity: 0.85;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .printout.armed .pl { opacity: 0; transform: translateY(8px); }
+    .printout.armed .specimen { opacity: 0; transform: rotate(7deg) scale(1.5); }
+    .printout.run .pl {
+      opacity: 1; transform: none;
+      transition: opacity 0.4s cubic-bezier(0.16,1,0.3,1), transform 0.4s cubic-bezier(0.16,1,0.3,1);
+      transition-delay: calc(var(--i) * 90ms);
+    }
+    .printout.run .specimen {
+      opacity: 0.85; transform: rotate(7deg) scale(1);
+      transition: opacity 0.22s cubic-bezier(0.16,1,0.3,1), transform 0.22s cubic-bezier(0.16,1,0.3,1);
+      transition-delay: 1.15s;
+    }
+  }
+
+  /* ============ interior sheets ============ */
+  .page { max-width: 1000px; margin-top: clamp(44px, 6vw, 80px); padding: clamp(30px, 4.5vw, 52px) clamp(24px, 4vw, 56px) clamp(34px, 4.5vw, 56px) clamp(24px, 5vw, 84px); }
+  .page h2 { font-size: clamp(1.6rem, 3vw, 2.2rem); margin-bottom: 6px; }
+  .page .sub { color: var(--ink-soft); font-size: 0.93rem; max-width: 62ch; margin-bottom: calc(var(--line)); }
+  .folio {
+    position: absolute; top: 14px; right: 20px;
+    font-size: 0.72rem; letter-spacing: 0.12em; color: var(--ink-soft); text-transform: uppercase;
+  }
+
+  /* classification ledger */
+  .ledger-row {
+    display: grid; grid-template-columns: 128px 200px minmax(0, 1fr); gap: 20px; align-items: baseline;
+    padding: 13px 0 12px; border-bottom: 1px solid var(--paper-line);
+  }
+  .ledger-row:last-of-type { border-bottom: 0; }
+  .tag { font-weight: 700; font-size: 0.87rem; white-space: nowrap; }
+  .tag.a { color: var(--green-ink); }
+  .tag.c { color: var(--blue); }
+  .tag.s { color: var(--red); }
+  .ledger-row h3 { font-size: 1.02rem; letter-spacing: 0.05em; font-weight: 700; }
+  .ledger-row p { font-size: 0.9rem; line-height: var(--line); color: var(--ink); }
+  .ledger-row p code { background: rgba(255,255,255,0.55); padding: 0 4px; border-radius: 2px; font-family: var(--mono); }
+
+  /* process + total */
+  .run-row {
+    display: grid; grid-template-columns: 64px 230px minmax(0, 1fr); gap: 20px; align-items: start;
+    padding: 13px 0 12px; border-bottom: 1px solid var(--paper-line);
+  }
+  .run-row .no {
+    font-family: var(--display); font-weight: 800; font-size: 2.2rem; line-height: 1; color: var(--ink);
+  }
+  .run-row h3 { font-size: 1.02rem; letter-spacing: 0.05em; padding-top: 6px; }
+  .run-row p { font-size: 0.9rem; line-height: var(--line); color: var(--ink); }
+  .total-row {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 18px; flex-wrap: wrap;
+    margin-top: 2px; padding: 18px 0 6px;
+    border-top: 3px double var(--ink);
+  }
+  .total-row .label { font-family: var(--display); font-weight: 750; text-transform: uppercase; letter-spacing: 0.1em; font-size: 1.05rem; }
+  .total-row .amount { font-family: var(--display); font-weight: 800; font-size: clamp(2rem, 4vw, 2.9rem); line-height: 1; }
+  .total-row .amount small { font-size: 0.45em; font-weight: 720; letter-spacing: 0.08em; vertical-align: 0.5em; }
+  .total-note { font-size: 0.85rem; color: var(--ink-soft); margin-top: 8px; max-width: 62ch; }
+  .total-note b { color: var(--ink); }
+
+  /* red-ink sheet */
+  .red-sheet { max-width: 860px; transform: rotate(-0.45deg); }
+  .red-sheet::before { background: linear-gradient(90deg, rgba(169,50,38,0.75) 0 1.5px, transparent 1.5px 4.5px, rgba(169,50,38,0.75) 4.5px 6px); }
+  .red-sheet h2 { color: var(--red); }
+  .red-sheet .folio { right: auto; left: 72px; }
+  .red-sheet .sub { color: var(--ink); max-width: 58ch; }
+  .red-sheet .sub b { color: var(--red); }
+  .redlist { list-style: none; margin-top: 4px; }
+  .redlist li {
+    display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px;
+    padding: 13px 0 12px; border-bottom: 1px solid rgba(169,50,38,0.25);
+    font-size: 0.92rem; line-height: var(--line);
+  }
+  .redlist li:last-child { border-bottom: 0; }
+  .redlist svg { width: 17px; height: 17px; stroke: var(--red); margin-top: 4px; }
+  .redlist b { color: var(--red); }
+  .notapi {
+    position: absolute; top: 30px; right: 34px;
+    font-family: var(--display); font-weight: 750; text-transform: uppercase;
+    font-size: 0.85rem; letter-spacing: 0.18em;
+    color: var(--red-bright); border: 3px solid var(--red-bright); border-radius: 2px;
+    padding: 5px 10px 4px; transform: rotate(6deg); opacity: 0.8;
+  }
+
+  /* correspondence (FAQ) */
+  .faq dt { font-weight: 700; font-size: 0.98rem; line-height: var(--line); margin-top: var(--line); }
+  .faq dt:first-of-type { margin-top: 0; }
+  .faq dt::before { content: "Q. "; color: var(--red); }
+  .faq dd { margin-top: 0; font-size: 0.92rem; line-height: var(--line); color: var(--ink); max-width: 66ch; }
+  .faq dd::before { content: "A. "; font-weight: 700; color: var(--ink-soft); }
+
+  /* ============ close on the cloth ============ */
+  .close-block { text-align: center; padding: clamp(64px, 9vw, 120px) 22px clamp(30px, 4vw, 44px); }
+  .close-block h2 {
+    color: var(--gold); font-size: clamp(2.2rem, 5.5vw, 4rem); font-weight: 780; letter-spacing: 0.04em;
+    max-width: 20ch; margin: 0 auto 12px; text-wrap: balance; line-height: 1.02;
+  }
+  .close-block > p { color: var(--pale-soft); font-size: 0.95rem; max-width: 52ch; margin: 0 auto; }
+  .close-cta {
+    display: inline-block; margin-top: 30px;
+    font-family: var(--display); font-weight: 750; text-transform: uppercase;
+    font-size: 1.15rem; letter-spacing: 0.14em; text-decoration: none;
+    color: var(--cloth-deep); background: var(--gold);
+    padding: 16px 34px 15px; border-radius: 2px;
+    box-shadow: 0 3px 0 rgba(0,0,0,0.4);
+    transition: transform 0.1s ease-out, box-shadow 0.1s ease-out, background-color 0.15s ease-out;
+  }
+  .close-cta:hover { background: #E4C25E; }
+  .close-cta:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,0.4); }
+
+  footer {
+    max-width: 860px; margin: 0 auto; padding: 26px 22px 64px;
+    color: var(--pale-soft); font-size: 0.78rem; line-height: 1.6;
+    border-top: 1px solid rgba(217,180,74,0.25);
+    text-align: center;
+  }
+  footer p { margin-bottom: 8px; }
+  footer b { color: var(--pale); }
+  footer a { color: var(--gold); text-underline-offset: 3px; }
+
+  /* ============ responsive ============ */
+  @media (max-width: 960px) {
+    .hero-grid { grid-template-columns: minmax(0, 1fr); }
+    .slip { transform: none; max-width: 520px; min-width: 0; }
+    .slip select { text-overflow: ellipsis; }
+  }
+  @media (max-width: 760px) {
+    .sheet::before { left: 20px; }
+    .pad-head { padding-left: 34px; }
+    .hero-grid { padding-left: 40px; }
+    .page { padding-left: 40px; }
+    .ledger-row { grid-template-columns: 118px minmax(0, 1fr); }
+    .ledger-row p { grid-column: 1 / -1; }
+    .run-row { grid-template-columns: 48px minmax(0, 1fr); }
+    .run-row .no { font-size: 1.8rem; }
+    .run-row p { grid-column: 2; }
+    /* stacked branches break the 26px phase — drop the ruling, keep the row borders */
+    .cols { background-image: none; }
+    .printout { padding: 24px 44px 28px; font-size: 0.78rem; }
+    .printout::before, .printout::after { width: 26px; }
+    .specimen { right: 30px; font-size: 0.85rem; }
+    .notapi { position: static; display: inline-block; margin-bottom: 14px; }
+    .red-sheet .folio { left: 40px; }
+    .pad-dest { display: none; }
+  }
+  @media (max-width: 420px) {
+    body { font-size: 14.5px; }
+    .sheet { margin-left: 8px; margin-right: 8px; }
+    .sheet::before { left: 14px; }
+    .pad-head { padding-left: 26px; padding-right: 18px; }
+    .hero-grid { padding-left: 28px; padding-right: 18px; }
+    .page { padding-left: 28px; padding-right: 18px; }
+    .entries li { grid-template-columns: 1fr; gap: 6px; }
+    .entries { background-image: none; }
+    .slip { padding: 20px 18px 22px; }
+    .printout { margin-left: 8px; margin-right: 8px; padding: 20px 26px 24px; font-size: 0.78rem; }
+    .printout::before, .printout::after { width: 18px; }
+    .specimen { right: 22px; top: 14px; font-size: 0.72rem; letter-spacing: 0.16em; }
+  }
+</style>
+</head>
+<body>
+<!--
+THESIS: A migration is an accounting act: the base is a book of record carried
+forward line by line, every entry stamped, nothing hidden. Refuses the SaaS
+gradient-hero + feature-cards + fake-logos template.
+OWN-WORLD: Deep bottle-green buckram ground; pale ledger-green columnar sheets
+with feint rules and a red double-rule margin; typewriter ink (Courier Prime);
+condensed pad-header gothic (Big Shoulders); goldenrod request slip; red ink
+for honesty; gold foil on the cloth. Stamps carry state.
+STORY: An ops manager searching "export airtable" learns rows survive native
+importers but formulas die; sees the real report as a greenbar printout; files
+the request slip for a free portability report.
+FIRST VIEWPORT: Pad-header brand band atop a ledger sheet; left condensed H1 +
+typewriter sub + three stamped entry lines; right the goldenrod slip with the
+primary action.
+FORM: Accounting book of record — candidate 3 of 7; seed key 4f1890dd.
+FINISH: unreviewed and undocumented is unfinished; this build ends with the
+finish review, the verdict, and DESIGN.md
+-->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="14.5" r="4"/><path d="M10.5 11.5L20 2m-4 4l3 3"/></symbol>
+    <symbol id="i-cross" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v15m0 0l-6.5-6.5M12 19l6.5-6.5"/></symbol>
+  </defs>
+</svg>
+
+<main>
+  <!-- ================= HERO SHEET ================= -->
+  <section class="sheet hero-sheet" aria-label="BaseExit — Airtable migration">
+    <header class="pad-head">
+      <span class="brand">BaseExit</span>
+      <span class="pad-note"><b>One-time Airtable base migration</b><span class="pad-dest"> → SmartSuite · Baserow · Notion</span>. No subscription.</span>
+    </header>
+    <div class="hero-grid">
+      <div>
+        <h1>Moving out of Airtable? Take your <span class="u">formulas</span> with&nbsp;you.</h1>
+        <p class="lede">The importers built into SmartSuite, Baserow and Notion copy your rows — <b>and silently drop your formulas, linked records and structure.</b> BaseExit carries formulas over live (Baserow today, SmartSuite and Notion next) and puts what you'll rebuild by hand in writing.</p>
+        <a class="jump" href="#slip">Get the free report<svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></a>
+        <ul class="entries ruled">
+          <li>
+            <span class="stamp st-auto inked">Carried over</span>
+            <p>Tables, records, attachments, select options, linked records: moved as-is and wired in both directions.</p>
+          </li>
+          <li>
+            <span class="stamp st-conv inked">Converted</span>
+            <p>Formulas rewritten in your new tool's own formula language. They keep calculating instead of arriving as dead text.</p>
+          </li>
+          <li>
+            <span class="stamp st-red inked">Red ink</span>
+            <p>Automations and Interfaces can't be exported by anyone. You get that in writing before you pay a cent.</p>
+          </li>
+        </ul>
+        <p class="margin-note">Airtable's acquisition by Bending Spoons was announced Aug 4. If you're planning an exit, plan it before the terms change.</p>
+      </div>
+
+      <!-- ================= THE REQUEST SLIP ================= -->
+      <form class="slip" id="slip" method="POST" action="https://formspree.io/f/FORM_ID">
+        <div class="slip-head">
+          <h2>Request slip</h2>
+          <span class="slip-no">Free portability report</span>
+        </div>
+        <p>Every field in your base classified (<b>carries over, converts, or needs hands</b>) plus a fixed quote. It costs nothing and needs no account.</p>
+        <label for="email">Work email</label>
+        <input id="email" name="email" type="email" required placeholder="you@company.com" autocomplete="email">
+        <label for="dest">Where are you moving to?</label>
+        <select id="dest" name="destination" required>
+          <option value="" selected disabled>Choose a destination…</option>
+          <option>SmartSuite</option>
+          <option>Baserow (cloud or self-hosted)</option>
+          <option>Notion</option>
+          <option>NocoDB</option>
+          <option>Grist</option>
+          <option>Not sure yet — advise me</option>
+        </select>
+        <label for="size">Base size</label>
+        <select id="size" name="base_size" required>
+          <option value="" selected disabled>Roughly how many records…</option>
+          <option>Under 5,000</option>
+          <option>5,000 – 50,000</option>
+          <option>50,000 – 200,000</option>
+          <option>200,000+</option>
+        </select>
+        <input type="hidden" name="gclid" id="gclid">
+        <input type="hidden" name="utm" id="utm">
+        <button type="submit">Send my free report</button>
+        <p class="slip-error" id="slip-error" role="alert" hidden>Couldn't file the slip. Try again, or email <a href="mailto:hello@baseexit.com">hello@baseexit.com</a>.</p>
+        <p class="slip-note"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span>Read-only access token, revoke any time. We never write to your base.</span></p>
+        <div class="slip-done" id="slip-done" hidden aria-live="polite">
+          <span class="stamp st-auto inked">Filed</span>
+          <p><b>Your request is in.</b> The portability report arrives by email, from hello@baseexit.com. Nothing else happens until you've read it.</p>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- ================= THE PRINTOUT ================= -->
+  <div class="chapter">
+    <h2>The report comes first — free</h2>
+    <p>Before any payment, every field in your base is accounted for. <b>This is the artifact you receive</b>, shown here as a specimen:</p>
+  </div>
+
+  <section class="printout" id="printout" aria-label="Specimen portability report">
+    <span class="specimen inked" aria-hidden="true">Specimen</span>
+    <div class="print-scroll">
+<span class="pl" style="--i:0"><span class="dim">BASEEXIT PORTABILITY REPORT</span></span>
+<span class="pl" style="--i:1"><span class="dim">base: your-base · 2 tables · 14 fields · destination: Baserow</span></span>
+<span class="pl" style="--i:2"><span class="rule">─────────────────────────────────────────────────────────</span></span>
+<span class="pl" style="--i:3"><span class="a">[auto]</span>      11 fields            carried over as-is</span>
+<span class="pl" style="--i:4"><span class="c">[converted]</span> Orders.Margin        formula → live formula:</span>
+<span class="pl" style="--i:5">                                 <span class="c">if(field('Price') &gt; 0, round(…))</span></span>
+<span class="pl" style="--i:6"><span class="s">[snapshot]</span>  Orders.Slug          REGEX_REPLACE has no equivalent →</span>
+<span class="pl" style="--i:7">                                 values kept + formula text filed</span>
+<span class="pl" style="--i:8"><span class="s">[checklist]</span> 2 automations,       step-by-step rebuild list attached</span>
+<span class="pl" style="--i:9">            1 interface</span>
+<span class="pl" style="--i:10"><span class="rule">─────────────────────────────────────────────────────────</span></span>
+<span class="pl" style="--i:11"><span class="dim">reconciled: record counts verified table by table on delivery</span></span>
+    </div>
+  </section>
+
+  <!-- ================= CLASSIFICATION LEDGER ================= -->
+  <section class="sheet page" aria-labelledby="h-class">
+    <span class="folio" aria-hidden="true">Folio 2</span>
+    <h2 id="h-class">Classification of entries</h2>
+    <p class="sub">Four classes. Every field in your base lands in exactly one, with no vague promises and no fine print.</p>
+    <div class="ruled cols">
+    <div class="ledger-row">
+      <span class="tag a">[auto]</span>
+      <h3>Data &amp; structure</h3>
+      <p>Text, numbers, dates, checkboxes, select options with their choices, attachments (re-uploaded), linked records wired correctly in both directions.</p>
+    </div>
+    <div class="ledger-row">
+      <span class="tag c">[converted]</span>
+      <h3>Formulas</h3>
+      <p>Your <code>IF({Status} = "Done", "✓", "…")</code> becomes a live formula in the destination, recomputed by its engine rather than pasted as text.</p>
+    </div>
+    <div class="ledger-row">
+      <span class="tag s">[snapshot]</span>
+      <h3>No equivalent function</h3>
+      <p>Where the destination has no matching function, current values are preserved as a snapshot and the original formula text is filed beside them.</p>
+    </div>
+    <div class="ledger-row">
+      <span class="tag s">[checklist]</span>
+      <h3>What no tool can move</h3>
+      <p>Automations and Interfaces aren't exposed by Airtable's API; anyone claiming to migrate them is guessing. You get a precise rebuild checklist instead.</p>
+    </div>
+    </div>
+  </section>
+
+  <!-- ================= HOW A MIGRATION RUNS ================= -->
+  <section class="sheet page" aria-labelledby="h-run">
+    <span class="folio" aria-hidden="true">Folio 3</span>
+    <h2 id="h-run">How a migration runs</h2>
+    <p class="sub">Three entries, one total. The whole engagement — start to reconciled delivery.</p>
+    <div class="ruled cols">
+    <div class="run-row">
+      <span class="no" aria-hidden="true">1</span>
+      <h3>Connect read-only</h3>
+      <p>Create a scoped Airtable token that reads schema and records only. We never write to your base. Revoke it the moment we're done.</p>
+    </div>
+    <div class="run-row">
+      <span class="no" aria-hidden="true">2</span>
+      <h3>Read your report</h3>
+      <p>Field-by-field portability breakdown plus a fixed quote based on your record count. Decide with full information, or walk away; the report is yours.</p>
+    </div>
+    <div class="run-row">
+      <span class="no" aria-hidden="true">3</span>
+      <h3>Migrate in one run</h3>
+      <p>One-time card payment. Your new base is ready the same day: record counts reconciled table by table, links wired both ways, formulas alive.</p>
+    </div>
+    </div>
+    <div class="total-row">
+      <span class="label">Total — one-time, by base size</span>
+      <span class="amount">$99–299<small>&nbsp;USD</small></span>
+    </div>
+    <p class="total-note">From $99 (under 5,000 records) to $299 (200,000+). <b>You pay once.</b> Your exact price is fixed in the free report, before you commit to anything.</p>
+  </section>
+
+  <!-- ================= RED INK ================= -->
+  <section class="sheet page red-sheet" aria-labelledby="h-red">
+    <span class="folio" aria-hidden="true">Folio 4</span>
+    <span class="notapi inked" aria-hidden="true">Not in the API</span>
+    <h2 id="h-red">What we won't pretend to do</h2>
+    <p class="sub">Airtable's API does not expose Automations, Interfaces, or view configurations. <b>No migration tool can move them — including us.</b> What we do instead:</p>
+    <ul class="redlist ruled">
+      <li><svg class="icon" aria-hidden="true"><use href="#i-cross"/></svg><span><b>Automations</b> → a rebuild checklist naming each scenario you'll recreate in your new tool.</span></li>
+      <li><svg class="icon" aria-hidden="true"><use href="#i-cross"/></svg><span><b>Formulas without an equivalent</b> → values preserved as a snapshot, original formula text filed beside them.</span></li>
+      <li><svg class="icon" aria-hidden="true"><use href="#i-cross"/></svg><span><b>Views</b> → the list is carried over; filters and grouping you set up fresh.</span></li>
+    </ul>
+  </section>
+
+  <!-- ================= CORRESPONDENCE ================= -->
+  <section class="sheet page" aria-labelledby="h-faq">
+    <span class="folio" aria-hidden="true">Folio 5</span>
+    <h2 id="h-faq">Questions &amp; answers</h2>
+    <dl class="faq ruled">
+      <dt>Is my data safe?</dt>
+      <dd>The token you create is read-only and scoped to one base. Data is processed for the duration of the migration and deleted after delivery. Revoke the token the moment we're done.</dd>
+      <dt>Which destinations are supported?</dt>
+      <dd>Baserow is live today. SmartSuite and Notion are next; the order depends on demand, which is exactly what the request slip above measures. Tell us where you're going.</dd>
+      <dt>Why not just use my new tool's free importer?</dt>
+      <dd>Use it, if your base is flat tables without formulas or links. Built-in importers copy rows. They don't convert formulas, don't wire two-way linked records, and don't tell you what got dropped.</dd>
+      <dt>What does it cost?</dt>
+      <dd>One-time, by base size: from $99 (under 5,000 records) to $299 (200,000+). The portability report is free and comes with a fixed quote, so there are no surprises at checkout.</dd>
+      <dt>Do you migrate Automations?</dt>
+      <dd>No, and neither can anyone else: Automations aren't in Airtable's API. You get a precise rebuild checklist so nothing is forgotten.</dd>
+    </dl>
+  </section>
+
+  <!-- ================= CLOSE ================= -->
+  <div class="close-block">
+    <h2>Move the whole book — not just the rows.</h2>
+    <p>The report is free, takes one read-only token, and tells you exactly what your exit costs.</p>
+    <a class="close-cta" href="#slip">Get the free report</a>
+  </div>
+</main>
+
+<footer>
+  <p><b>BaseExit</b> — an independent migration tool. Not affiliated with, endorsed by, or sponsored by Airtable, Formagrid Inc., or Bending Spoons. “Airtable” is a trademark of Formagrid Inc., used here to describe compatibility.</p>
+  <p>Questions: <a href="mailto:hello@baseexit.com">hello@baseexit.com</a></p>
+</footer>
+
+<script>
+  // Click attribution: gclid/utm from the URL travel with the form.
+  try {
+    var p = new URLSearchParams(location.search);
+    document.getElementById("gclid").value = p.get("gclid") || "";
+    var utm = ["utm_source","utm_medium","utm_campaign","utm_term"].map(function(k){return k+"="+(p.get(k)||"")}).join("&");
+    document.getElementById("utm").value = utm;
+  } catch (e) {}
+
+  // Filing the slip: stay on the page, disable while pending, stamp FILED on success.
+  (function () {
+    var form = document.getElementById("slip");
+    if (!form || !window.fetch || !window.FormData) return; // native POST still works
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var btn = form.querySelector("button[type=submit]");
+      var err = document.getElementById("slip-error");
+      btn.disabled = true;
+      btn.textContent = "Filing…";
+      err.hidden = true;
+      fetch(form.action, {
+        method: "POST",
+        body: new FormData(form),
+        headers: { "Accept": "application/json" }
+      }).then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        form.style.minHeight = form.offsetHeight + "px";
+        for (var i = form.children.length - 1; i >= 0; i--) {
+          var el = form.children[i];
+          if (el.id !== "slip-done" && !el.classList.contains("slip-head")) el.hidden = true;
+        }
+        document.getElementById("slip-done").hidden = false;
+      }).catch(function () {
+        btn.disabled = false;
+        btn.textContent = "Send my free report";
+        err.hidden = false;
+      });
+    });
+  })();
+
+  // One authored moment: the specimen report prints line by line, then the stamp lands.
+  (function () {
+    var report = document.getElementById("printout");
+    if (!report || !("IntersectionObserver" in window)) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    report.classList.add("armed");
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { report.classList.add("run"); io.disconnect(); }
+      });
+    }, { threshold: 0.3 });
+    io.observe(report);
+  })();
+</script>
+</body>
+</html>
